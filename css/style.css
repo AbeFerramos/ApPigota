@@ -2079,19 +2079,36 @@ input:checked + .slider:before {
 }
 
 /* Extras */
-.extra-numero {
-    display: inline-block;
-    min-width: 34px;
-    padding: 2px 8px;
-    border-radius: 10px;
-    background: rgba(194, 75, 43, 0.12);
-    color: var(--accent-dark);
-    font-weight: 700;
-    text-align: center;
+.extra-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.extra-num-final {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.extra-num-final input {
+    width: 74px;
+    margin: 0;
+    padding: 6px 8px;
+    font-size: 0.85rem;
+}
+
+.extra-total {
+    margin-top: 14px;
+    font-size: 1.05rem;
 }
 
 .extra-participant-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     padding: 10px 0;
@@ -2165,6 +2182,7 @@ input:checked + .slider:before {
 
 .extra-join-form {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 14px;
 }
@@ -2175,8 +2193,8 @@ input:checked + .slider:before {
     margin-bottom: 0;
 }
 
-.extra-join-form input[type="number"] {
-    flex: 0 0 110px;
+.extra-join-form .extra-join-quantitat {
+    flex: 0 1 130px;
 }
 
 .extra-join-form button {

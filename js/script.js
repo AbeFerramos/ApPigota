@@ -1249,19 +1249,31 @@ function normalizeState() {
         titol: extra?.titol || "Extra",
         descripcio: extra?.descripcio || "",
         maximNumeros: Math.max(1, Number(extra?.maximNumeros) || 1),
+        numeroFinal: Number.isInteger(Number(extra?.numeroFinal)) && Number(extra?.numeroFinal) > 0
+            ? Number(extra.numeroFinal)
+            : null,
         sortejat: Boolean(extra?.sortejat),
         tancat: Boolean(extra?.tancat),
         participants: (Array.isArray(extra?.participants) ? extra.participants : [])
-            .map((participant) => ({
-                id: participant?.id || createExtraId(),
-                nom: String(participant?.nom || "").trim(),
-                preferit: Number.isInteger(Number(participant?.preferit)) && Number(participant?.preferit) > 0
-                    ? Number(participant?.preferit)
-                    : null,
-                assignat: Number.isInteger(Number(participant?.assignat)) && Number(participant?.assignat) > 0
-                    ? Number(participant?.assignat)
-                    : null
-            }))
+            .map((participant) => {
+                const assignat = Array.isArray(participant?.assignat)
+                    ? participant.assignat
+                    : (Number.isInteger(Number(participant?.assignat)) && Number(participant?.assignat) > 0
+                        ? [Number(participant?.assignat)]
+                        : []);
+                return {
+                    id: participant?.id || createExtraId(),
+                    nom: String(participant?.nom || "").trim(),
+                    quantitat: Math.max(1, Number(participant?.quantitat) || 1),
+                    preferit: Number.isInteger(Number(participant?.preferit)) && Number(participant?.preferit) > 0
+                        ? Number(participant?.preferit)
+                        : null,
+                    assignat: assignat
+                        .map((number) => Number(number))
+                        .filter((number) => Number.isInteger(number) && number > 0
+                            && number <= Math.max(1, Number(extra?.maximNumeros) || 1))
+                };
+            })
             .filter((participant) => participant.nom)
     }));
     state.vestuariAssignacions = Array.isArray(state.vestuariAssignacions) && state.vestuariAssignacions.length > 0 ? state.vestuariAssignacions : (defaultData.vestuariAssignacions || []);
@@ -1790,30 +1802,6 @@ function updateExtrasNav() {
     }
 }
 
-function extraAssignedNumbers(extra) {
-    return new Set(extra.participants.map((participant) => participant.assignat).filter(Boolean));
-}
-
-function freeExtraNumbers(extra) {
-    const used = extraAssignedNumbers(extra);
-    const free = [];
-    for (let number = 1; number <= extra.maximNumeros; number += 1) {
-        if (!used.has(number)) free.push(number);
-    }
-    return free;
-}
-
-function assignExtraParticipantNumber(extra, participant) {
-    const free = freeExtraNumbers(extra);
-    if (!free.length) {
-        showToast("No queden numeros lliures", "error");
-        return false;
-    }
-    participant.assignat = free[Math.floor(Math.random() * free.length)];
-    extra.sortejat = true;
-    return true;
-}
-
 function renderExtras() {
     const container = document.getElementById("lista-extras");
     if (!container) return;
@@ -1822,33 +1810,34 @@ function renderExtras() {
         return;
     }
     container.innerHTML = state.extras.map((extra) => {
+        const totalQuantitat = extra.participants.reduce((sum, participant) => sum + (participant.quantitat || 1), 0);
         const participants = [...extra.participants].sort((a, b) =>
-            (a.assignat ?? Number.MAX_SAFE_INTEGER) - (b.assignat ?? Number.MAX_SAFE_INTEGER)
-            || a.nom.localeCompare(b.nom, "ca")
+            a.nom.localeCompare(b.nom, "ca")
         );
         const list = participants.length
             ? `<ul class="clean-list">${participants.map((participant) => `
                 <li>
                     <strong>${escapeHtml(participant.nom)}</strong>
-                    ${participant.preferit ? ` · vol el ${participant.preferit}` : ""}
-                    ${extra.sortejat && participant.assignat ? ` · <span class="extra-numero">${participant.assignat}</span>` : ""}
+                    · ${participant.quantitat || 1} ${participant.quantitat === 1 ? "número" : "números"}
                 </li>`).join("")}</ul>`
             : '<p class="small-text">Encara no hi ha participants apuntats.</p>';
         const joinForm = extra.tancat ? "" : `
             <form class="extra-join-form" onsubmit="return afegirMeExtra(event, '${extra.id}')">
                 <input type="text" list="membres-colla-list" placeholder="El teu nom" required>
-                <input type="number" min="1" max="${extra.maximNumeros}" step="1" placeholder="Núm. que vols" required>
+                <input type="number" min="1" step="1" value="1" placeholder="Quants números vols" class="extra-join-quantitat">
                 <button type="submit">Apuntar-me</button>
             </form>`;
         return `
             <article class="person-card">
                 <div class="section-title">
                     <h3>${escapeHtml(extra.titol)}</h3>
+                    ${extra.numeroFinal ? `<span class="badge baixa">Dècim núm. ${String(extra.numeroFinal).padStart(5, "0")}</span>` : ""}
                     ${extra.tancat ? '<span class="badge baixa">Tancat</span>' : ""}
                 </div>
                 ${extra.descripcio ? `<p>${escapeHtml(extra.descripcio)}</p>` : ""}
-                <div class="meta-line">${participants.length} participants · números de l'1 al ${extra.maximNumeros}${extra.sortejat ? " · sortegi fet" : ""}</div>
+                <div class="meta-line">${participants.length} participants</div>
                 ${list}
+                <p class="result-line extra-total">Total: ${totalQuantitat} ${totalQuantitat === 1 ? "número" : "números"} demanats</p>
                 ${joinForm}
             </article>
         `;
@@ -1863,20 +1852,17 @@ function renderExtrasJunta() {
         return;
     }
     container.innerHTML = state.extras.map((extra) => {
-        const assignedCount = extra.participants.filter((participant) => participant.assignat).length;
-        const freeCount = freeExtraNumbers(extra).length;
+        const totalQuantitat = extra.participants.reduce((sum, participant) => sum + (participant.quantitat || 1), 0);
         const rows = extra.participants.length
             ? extra.participants.map((participant) => `
                 <div class="extra-participant-row">
                     <span class="extra-nom">${escapeHtml(participant.nom)}</span>
-                    <label class="extra-pref-label">Vol
-                        <input type="number" min="1" max="${extra.maximNumeros}" step="1"
-                            value="${participant.preferit ?? ""}" placeholder="—"
-                            onchange="setExtraPreferit('${extra.id}', '${participant.id}', this.value)">
+                    <label class="extra-pref-label">Quants números
+                        <input type="number" min="1" step="1"
+                            value="${participant.quantitat || 1}" title="Quants números vol"
+                            onchange="setExtraQuantitat('${extra.id}', '${participant.id}', this.value)">
                     </label>
-                    <span class="extra-numero">${participant.assignat ?? "—"}</span>
                     <span class="extra-row-actions">
-                        ${!participant.assignat ? `<button type="button" onclick="assignExtraParticipant('${extra.id}', '${participant.id}')" title="Sortear número">Sortear</button>` : ""}
                         <button type="button" onclick="eliminarParticipantExtra('${extra.id}', '${participant.id}')" title="Eliminar participant">&times;</button>
                     </span>
                 </div>`).join("")
@@ -1884,19 +1870,26 @@ function renderExtrasJunta() {
         return `
             <article class="person-card extra-card">
                 <div class="section-title">
-                    <h3>${escapeHtml(extra.titol)}</h3>
+                    <div class="extra-title-wrap">
+                        <h3>${escapeHtml(extra.titol)}</h3>
+                        <span class="extra-num-final">
+                            <label for="enf-${extra.id}">Número del décimo</label>
+                            <input type="number" id="enf-${extra.id}" min="1" max="99999" step="1"
+                                value="${extra.numeroFinal ?? ""}" placeholder="—"
+                                onchange="setExtraNumeroFinal('${extra.id}', this.value)">
+                        </span>
+                    </div>
                     ${extra.tancat ? '<span class="badge baixa">Tancat</span>' : ""}
-                    ${extra.sortejat ? '<span class="badge mitjana">Sortejat</span>' : ""}
                 </div>
                 ${extra.descripcio ? `<p>${escapeHtml(extra.descripcio)}</p>` : ""}
-                <div class="meta-line">${extra.participants.length} participants · números de l'1 al ${extra.maximNumeros} · ${assignedCount} assignats · ${freeCount} lliures</div>
+                <div class="meta-line">${extra.participants.length} participants</div>
                 ${rows}
+                <p class="result-line extra-total">Total: ${totalQuantitat} ${totalQuantitat === 1 ? "número" : "números"} demanats</p>
                 <form class="extra-add-form" onsubmit="return afegirParticipantExtra(event, '${extra.id}')">
                     <input type="text" list="membres-colla-list" placeholder="Afegir participant" required>
                     <button type="submit" title="Afegir participant">+</button>
                 </form>
                 <div class="actions-row">
-                    <button onclick="sortearExtra('${extra.id}', ${extra.sortejat})">${extra.sortejat ? "Tornar a sortear" : "Fer el sortegi"}</button>
                     <button onclick="toggleExtraTancat('${extra.id}')">${extra.tancat ? "Reobrir" : "Tancar"}</button>
                     <button onclick="editarExtra('${extra.id}')">Editar</button>
                     <button onclick="eliminarExtra('${extra.id}')">Eliminar</button>
@@ -1920,7 +1913,6 @@ function editarExtra(extraId) {
     document.getElementById("e-index").value = extra.id;
     document.getElementById("e-titol").value = extra.titol;
     document.getElementById("e-descripcio").value = extra.descripcio;
-    document.getElementById("e-maxim").value = extra.maximNumeros;
     document.getElementById("e-participants").value = extra.participants.map((participant) => participant.nom).join("\n");
     toggleModal("modal-extra");
 }
@@ -1940,7 +1932,7 @@ function afegirParticipantExtra(event, extraId) {
     const nom = input.value.trim();
     if (!nom) return false;
     addMemberIfMissing(nom);
-    extra.participants.push({ id: createExtraId(), nom, preferit: null, assignat: null });
+    extra.participants.push({ id: createExtraId(), nom, quantitat: 1 });
     renderAll();
     return false;
 }
@@ -1951,10 +1943,10 @@ function afegirMeExtra(event, extraId) {
     if (!extra || extra.tancat) return false;
     const inputs = event.target.querySelectorAll("input");
     const nom = inputs[0].value.trim();
-    const number = Number(inputs[1].value);
+    const quantitat = Number(inputs[1].value) || 1;
     if (!nom) return false;
-    if (!Number.isInteger(number) || number < 1 || number > extra.maximNumeros) {
-        showToast(`El número ha d'estar entre 1 i ${extra.maximNumeros}`, "error");
+    if (!Number.isInteger(quantitat) || quantitat < 1) {
+        showToast("La quantitat ha de ser un número positiu", "error");
         return false;
     }
     addMemberIfMissing(nom);
@@ -1962,13 +1954,10 @@ function afegirMeExtra(event, extraId) {
         (item) => item.nom.toLocaleLowerCase("ca") === nom.toLocaleLowerCase("ca")
     );
     if (!participant) {
-        participant = { id: createExtraId(), nom, preferit: null, assignat: null };
+        participant = { id: createExtraId(), nom, quantitat: 1 };
         extra.participants.push(participant);
     }
-    participant.preferit = number;
-    if (extra.sortejat && !participant.assignat) {
-        assignExtraParticipantNumber(extra, participant);
-    }
+    participant.quantitat = quantitat;
     event.target.reset();
     renderAll();
     showToast(`Apuntat a ${extra.titol}`, "success");
@@ -1983,52 +1972,35 @@ function eliminarParticipantExtra(extraId, participantId) {
     renderAll();
 }
 
-function setExtraPreferit(extraId, participantId, value) {
+function setExtraNumeroFinal(extraId, value) {
+    const extra = findExtra(extraId);
+    if (!extra) return;
+    if (value === "" || value === null) {
+        extra.numeroFinal = null;
+    } else {
+        const number = Number(value);
+        if (!Number.isInteger(number) || number < 1) {
+            showToast("El número a demanar ha de ser un enter positiu", "error");
+            renderExtrasJunta();
+            return;
+        }
+        extra.numeroFinal = number;
+    }
+    renderAll();
+}
+
+function setExtraQuantitat(extraId, participantId, value) {
     const extra = findExtra(extraId);
     const participant = findExtraParticipant(extra, participantId);
     if (!participant) return;
-    const number = Number(value);
-    if (value === "" || value === null) {
-        participant.preferit = null;
-    } else if (Number.isInteger(number) && number >= 1 && number <= extra.maximNumeros) {
-        participant.preferit = number;
-    } else {
-        showToast(`El número preferit ha d'estar entre 1 i ${extra.maximNumeros}`, "error");
+    const quantitat = Number(value);
+    if (!Number.isInteger(quantitat) || quantitat < 1) {
+        showToast("La quantitat ha de ser un número positiu", "error");
         renderExtrasJunta();
         return;
     }
+    participant.quantitat = quantitat;
     renderAll();
-}
-
-function assignExtraParticipant(extraId, participantId) {
-    const extra = findExtra(extraId);
-    const participant = findExtraParticipant(extra, participantId);
-    if (!participant) return;
-    if (assignExtraParticipantNumber(extra, participant)) {
-        renderAll();
-    }
-}
-
-function sortearExtra(extraId, reiniciar) {
-    const extra = findExtra(extraId);
-    if (!extra || !extra.participants.length) {
-        showToast("Cal afegir participants abans de sortear", "error");
-        return;
-    }
-    if (reiniciar) {
-        extra.participants.forEach((participant) => { participant.assignat = null; });
-    }
-    extra.participants.forEach((participant) => {
-        if (reiniciar || !participant.assignat) {
-            const free = freeExtraNumbers(extra);
-            if (free.length) {
-                participant.assignat = free[Math.floor(Math.random() * free.length)];
-            }
-        }
-    });
-    extra.sortejat = extra.participants.some((participant) => participant.assignat);
-    renderAll();
-    showToast(extra.sortejat ? "Sortegi fet" : "No s'ha pogut fer el sortegi", extra.sortejat ? "success" : "error");
 }
 
 function toggleExtraTancat(extraId) {
@@ -4995,15 +4967,14 @@ if (formExtra) {
             .split("\n")
             .map((name) => name.trim())
             .filter(Boolean);
-        const maximNumeros = Math.max(1, Number(document.getElementById("e-maxim").value) || 1);
-
         let extra;
         if (extraId === "") {
             extra = {
                 id: createExtraId(),
                 titol: document.getElementById("e-titol").value.trim(),
                 descripcio: document.getElementById("e-descripcio").value.trim(),
-                maximNumeros,
+                maximNumeros: 0,
+                numeroFinal: null,
                 sortejat: false,
                 tancat: false,
                 participants: []
@@ -5014,7 +4985,6 @@ if (formExtra) {
             if (!extra) return;
             extra.titol = document.getElementById("e-titol").value.trim();
             extra.descripcio = document.getElementById("e-descripcio").value.trim();
-            extra.maximNumeros = maximNumeros;
         }
 
         const existingByName = new Map(extra.participants.map((participant) => [participant.nom.toLowerCase(), participant]));
@@ -5025,15 +4995,8 @@ if (formExtra) {
                 return existing;
             }
             addMemberIfMissing(nom);
-            return { id: createExtraId(), nom, preferit: null, assignat: null };
+            return { id: createExtraId(), nom, quantitat: 1 };
         });
-        if (!extra.sortejat) {
-            extra.participants.forEach((participant) => { participant.assignat = null; });
-        } else {
-            extra.participants.forEach((participant) => {
-                if (participant.assignat > extra.maximNumeros) participant.assignat = null;
-            });
-        }
 
         event.target.reset();
         document.getElementById("e-index").value = "";
