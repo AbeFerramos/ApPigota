@@ -2311,6 +2311,7 @@ function renderGestioSortida() {
                             </div>
                             <p><strong>Adults acompanyants:</strong> ${(item.adultAcompanyants || []).join(", ") || "Cap"}</p>
                             <p><strong>Qui ve amb tu de petits?:</strong> ${(item.acompanyants || []).join(", ") || "No s'han indicat noms"}</p>
+                            ${renderExtraAnswers(item)}
                         </article>
                     `
                 )
@@ -4309,18 +4310,6 @@ function changeJuntaPassword(oldPassword, newPassword) {
     return { success: true, message: "Contrasenya canviada correctament" };
 }
 
-function openParticipantModal() {
-    const sortidaIndex = getSelectedSortidaIndex();
-    if (sortidaIndex !== "0" && !sortidaIndex) {
-        showToast("Selecciona una sortida abans d'afegir participants.", "warning");
-        return;
-    }
-    document.getElementById("modal-participant-title").innerText = "Nova resposta de sortida";
-    document.getElementById("form-participant-sortida").reset();
-    document.getElementById("ps-index").value = "";
-    toggleModal("modal-participant-sortida");
-}
-
 function editarParticipantSortida(participantIndex) {
     const sortidaIndex = getSelectedSortidaIndex();
     const item = state.sortides[sortidaIndex].assistencia[participantIndex];
@@ -5196,13 +5185,20 @@ document.getElementById("form-sortida-public").onsubmit = (event) => {
         return;
     }
 
+    const alreadyAnswered = state.sortides[sortidaIndex].assistencia.some(
+        (item) => item.nom.toLocaleLowerCase("ca") === name.toLocaleLowerCase("ca")
+    );
+    if (alreadyAnswered && !window.confirm(`${name} ja ha respost a aquesta sortida. Vols actualitzar la resposta?`)) {
+        return;
+    }
+
     addMemberIfMissing(name);
     const result = saveFormulariResposta(sortidaIndex, data);
     const selectedSortida = sortidaIndex;
     event.target.reset();
     document.getElementById("formulari-sortida-select").value = selectedSortida;
     feedback.innerText = result === "updated"
-        ? "Resposta actualitzada. Gracies!"
+        ? "Ja havies respost: resposta actualitzada. Gracies!"
         : "Resposta enviada. Gracies!";
     renderAll();
     document.getElementById("formulari-sortida-select").value = selectedSortida;
@@ -5340,7 +5336,8 @@ document.getElementById("form-participant-sortida").onsubmit = (event) => {
         menjar: document.getElementById("ps-menjar").value,
         notes: participantIndex === "" ? "" : state.sortides[sortidaIndex].assistencia[participantIndex]?.notes || "",
         adultAcompanyants: document.getElementById("ps-adult-acompanyants").value.split(",").map((name) => name.trim()).filter(Boolean),
-        acompanyants: document.getElementById("ps-notes").value.split(",").map((name) => name.trim()).filter(Boolean)
+        acompanyants: document.getElementById("ps-notes").value.split(",").map((name) => name.trim()).filter(Boolean),
+        extra: participantIndex === "" ? {} : (state.sortides[sortidaIndex].assistencia[participantIndex]?.extra || {})
     };
     addMemberIfMissing(data.nom);
     if (participantIndex === "") {
